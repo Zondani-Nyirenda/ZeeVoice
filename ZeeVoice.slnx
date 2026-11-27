@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ZeeVoice.API/ZeeVoice.API.csproj" />
+    <Project Path="src/ZeeVoice.Application/ZeeVoice.Application.csproj" />
+    <Project Path="src/ZeeVoice.Domain/ZeeVoice.Domain.csproj" />
+    <Project Path="src/ZeeVoice.Infrastructure/ZeeVoice.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ZeeVoice.UnitTests/ZeeVoice.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,7 @@
+﻿**/bin/
+**/obj/
+mobile/node_modules/
+mobile/android/
+mobile/ios/
+**/*.user
+.vs/

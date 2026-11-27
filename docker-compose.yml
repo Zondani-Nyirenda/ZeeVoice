@@ -1,0 +1,22 @@
+﻿services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "ZeeVoice_Dev_Passw0rd!"   # local development only
+    ports: ["1433:1433"]
+    volumes: ["sqldata:/var/opt/mssql"]
+
+  api:
+    build: { context: ., dockerfile: src/ZeeVoice.API/Dockerfile }
+    depends_on: [sqlserver]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__Provider: SqlServer
+      Database__MigrateOnStartup: "true"
+      ConnectionStrings__Default: "Server=sqlserver,1433;Database=ZeeVoice;User Id=sa;Password=ZeeVoice_Dev_Passw0rd!;TrustServerCertificate=True"
+      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+    ports: ["5080:8080"]
+
+volumes:
+  sqldata:

@@ -1,0 +1,66 @@
+export type AuthResponse = {
+  accessToken: string;
+  accessTokenExpiresAt: string;
+  refreshToken: string;
+  userId: string;
+  fullName: string;
+  deviceId: string | null;
+};
+
+export type DeviceInfo = {deviceIdentifier: string; model: string; osVersion: string; pushToken?: string | null};
+
+export type DeviceAction = {
+  type: string;
+  parameters: Record<string, string>;
+  requiresUserConfirmation: boolean;
+};
+
+export type TransactionStatus =
+  | 'Previewed' | 'Confirmed' | 'Submitted' | 'Succeeded' | 'Failed' | 'Uncertain' | 'Cancelled' | 'Expired';
+
+export type Transaction = {
+  id: string;
+  type: 'Transfer' | 'Airtime' | 'BillPayment' | 'MerchantPayment';
+  status: TransactionStatus;
+  providerCode: string;
+  amount: number;
+  fee: number;
+  total: number;
+  currency: string;
+  recipientAccount: string;
+  recipientName: string | null;
+  reference: string | null;
+  providerReference: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  previewExpiresAt: string;
+  completedAt: string | null;
+  spokenSummary: string;
+};
+
+export type AssistantState = 'idle' | 'listening' | 'processing' | 'awaiting_confirmation' | 'executing';
+
+export type AssistantResponse = {
+  conversationId: string;
+  reply: string;
+  state: 'idle' | 'awaiting_confirmation' | 'executing';
+  deviceActions: DeviceAction[];
+  pendingTransaction: Transaction | null;
+  handledLocally: boolean;
+};
+
+export type Settings = {
+  assistantEnabled: boolean;
+  wakeWordEnabled: boolean;
+  wakePhrase: string;
+  wakeWordSensitivity: number;
+  language: string;
+  voice: string;
+  speechRate: number;
+  conversationRetentionDays: number;
+  saveConversationHistory: boolean;
+  defaultPaymentProvider: string | null;
+  transactionLimit: number;
+};
+
+export type ConversationSummary = {id: string; title: string | null; lastActivityAt: string};
