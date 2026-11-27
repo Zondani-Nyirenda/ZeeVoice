@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ZeeVoice AI (web preview)</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #05070a; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      body { display: flex; align-items: center; justify-content: center; }
+      /* Phone-sized frame so the layout matches a real device. */
+      #phone { width: 400px; height: 840px; max-height: 100vh; border-radius: 36px; overflow: hidden; position: relative;
+               box-shadow: 0 0 0 10px #1b1f27, 0 30px 80px rgba(0,0,0,.6); display: flex; }
+      #root { flex: 1; display: flex; }
+      @media (max-width: 480px) { #phone { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="phone"><div id="root"></div></div>
+    <script type="module" src="./index.tsx"></script>
+  </body>
+</html>

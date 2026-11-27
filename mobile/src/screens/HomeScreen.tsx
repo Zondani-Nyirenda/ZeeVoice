@@ -1,5 +1,5 @@
-import React, {useEffect, useRef} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {MicButton} from '../components/MicButton';
 import {TransactionConfirmCard} from '../components/TransactionConfirmCard';
@@ -8,7 +8,7 @@ import {colors} from '../theme';
 import type {RootStack} from '../../App';
 
 export function HomeScreen({navigation, startListening}: NativeStackScreenProps<RootStack, 'Home'> & {startListening?: boolean}) {
-  const {state, partial, lines, pending, listen, stop, confirm, cancel} = useAssistant();
+  const {state, partial, lines, pending, listen, stop, send, confirm, cancel} = useAssistant();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Opened by the wake word / assistant gesture: go straight into listening.
@@ -42,8 +42,31 @@ export function HomeScreen({navigation, startListening}: NativeStackScreenProps<
       {pending ? (
         <TransactionConfirmCard tx={pending} busy={state === 'executing'} onConfirm={confirm} onCancel={cancel} />
       ) : (
-        <MicButton state={state} onPress={() => (state === 'listening' ? stop() : listen())} />
+        <>
+          <MicButton state={state} onPress={() => (state === 'listening' ? stop() : listen())} />
+          <TypeInstead disabled={state === 'processing' || state === 'executing'} onSend={send} />
+        </>
       )}
+    </View>
+  );
+}
+
+/** Typing fallback for quiet places, noisy places, or when speech recognition is unavailable. */
+function TypeInstead({disabled, onSend}: {disabled: boolean; onSend: (t: string) => void}) {
+  const [text, setText] = useState('');
+  const submit = () => {
+    const t = text.trim();
+    if (!t || disabled) return;
+    setText('');
+    onSend(t);
+  };
+  return (
+    <View style={styles.typeRow}>
+      <TextInput value={text} onChangeText={setText} onSubmitEditing={submit} placeholder="Or type a command…"
+        placeholderTextColor={colors.textMuted} style={styles.typeInput} returnKeyType="send" accessibilityLabel="Type a command" />
+      <Pressable onPress={submit} disabled={disabled} style={styles.sendBtn} accessibilityRole="button" accessibilityLabel="Send">
+        <Text style={styles.sendText}>Send</Text>
+      </Pressable>
     </View>
   );
 }
@@ -70,4 +93,9 @@ const styles = StyleSheet.create({
   userText: {color: colors.primaryText, fontSize: 15},
   assistantText: {color: colors.text, fontSize: 15, lineHeight: 21},
   partial: {alignSelf: 'flex-end', color: colors.textMuted, fontStyle: 'italic'},
+  typeRow: {flexDirection: 'row', gap: 8},
+  typeInput: {flex: 1, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 12, color: colors.text, fontSize: 15},
+  sendBtn: {backgroundColor: colors.surfaceAlt, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center'},
+  sendText: {color: colors.primary, fontWeight: '700'},
 });

@@ -63,6 +63,10 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 
+// Development only: lets the browser preview of the mobile app (Vite, port 5173) call the API.
+// The Android app is not a browser and needs no CORS.
+builder.Services.AddCors(o => o.AddPolicy("dev-web-preview", p =>
+    p.WithOrigins("http://localhost:5173").AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, SubUserIdProvider>();
 builder.Services.AddSingleton<IRealtimeNotifier, SignalRNotifier>();
@@ -102,6 +106,7 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+    app.UseCors("dev-web-preview");
 }
 else
 {
