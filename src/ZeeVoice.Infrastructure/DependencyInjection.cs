@@ -8,7 +8,9 @@ using ZeeVoice.Application.Abstractions;
 using ZeeVoice.Application.Agent;
 using ZeeVoice.Application.MobileMoney;
 using ZeeVoice.Infrastructure.AI;
+using ZeeVoice.Application.Messaging;
 using ZeeVoice.Infrastructure.Identity;
+using ZeeVoice.Infrastructure.Messaging;
 using ZeeVoice.Infrastructure.MobileMoney;
 using ZeeVoice.Infrastructure.Persistence;
 using ZeeVoice.Infrastructure.Security;
@@ -56,14 +58,57 @@ public static class DependencyInjection
             http.Timeout = TimeSpan.FromSeconds(opt.TimeoutSeconds);
         });
 
-        // Payment providers. Add MtnMomoProvider / AirtelMoneyProvider here once API access is granted.
+        services.AddHttpClient<IRealtimeSessionFactory, OpenAiRealtimeSessions>((sp, http) =>
+        {
+            var opt = config.GetSection(OpenAiOptions.Section).Get<OpenAiOptions>() ?? new OpenAiOptions();
+            http.BaseAddress = new Uri(opt.BaseUrl);
+            http.Timeout = TimeSpan.FromSeconds(opt.TimeoutSeconds);
+        });
+
+        // Payment providers. Each real provider is registered only when its credentials are configured, and
+        // DbSeeder enables its row to match (see PaymentProviderStatus).
         if (env.IsDevelopment() || config.GetValue<bool>("Payments:EnableSandbox"))
             services.AddSingleton<IPaymentProvider, SandboxPaymentProvider>();
+
+        services.Configure<MtnMomoOptions>(config.GetSection(MtnMomoOptions.Section));
+        var mtn = config.GetSection(MtnMomoOptions.Section).Get<MtnMomoOptions>() ?? new MtnMomoOptions();
+        if (mtn.IsConfigured)
+        {
+            services.AddHttpClient<MtnMomoProvider>(http =>
+            {
+                http.BaseAddress = new Uri(mtn.BaseUrl.TrimEnd('/') + "/");
+                http.Timeout = TimeSpan.FromSeconds(mtn.TimeoutSeconds);
+            });
+            services.AddTransient<IPaymentProvider>(sp => sp.GetRequiredService<MtnMomoProvider>());
+        }
+
+        services.Configure<AirtelMoneyOptions>(config.GetSection(AirtelMoneyOptions.Section));
+        var airtel = config.GetSection(AirtelMoneyOptions.Section).Get<AirtelMoneyOptions>() ?? new AirtelMoneyOptions();
+        if (airtel.IsConfigured)
+        {
+            services.AddHttpClient<AirtelMoneyProvider>(http =>
+            {
+                http.BaseAddress = new Uri(airtel.BaseUrl.TrimEnd('/') + "/");
+                http.Timeout = TimeSpan.FromSeconds(airtel.TimeoutSeconds);
+            });
+            services.AddTransient<IPaymentProvider>(sp => sp.GetRequiredService<AirtelMoneyProvider>());
+        }
+        services.AddSingleton(new PaymentProviderStatus(mtn.IsConfigured, airtel.IsConfigured));
+
+        // SMS for account recovery: Africa's Talking when configured, the log in development, otherwise refused.
+        services.Configure<AfricasTalkingOptions>(config.GetSection(AfricasTalkingOptions.Section));
+        var at = config.GetSection(AfricasTalkingOptions.Section).Get<AfricasTalkingOptions>() ?? new AfricasTalkingOptions();
+        if (at.IsConfigured) services.AddHttpClient<ISmsSender, AfricasTalkingSmsSender>(h => h.Timeout = TimeSpan.FromSeconds(15));
+        else if (env.IsDevelopment()) services.AddSingleton<ISmsSender, LoggingSmsSender>();
+        else services.AddSingleton<ISmsSender, DisabledSmsSender>();
 
         services.AddHostedService<ReconciliationWorker>();
         return services;
     }
 }
+
+/// <summary>Which real payment providers have credentials. DbSeeder enables or disables their rows to match.</summary>
+public sealed record PaymentProviderStatus(bool MtnConfigured, bool AirtelConfigured);
 
 /// <summary>Periodically resolves transactions whose outcome is unknown (SRS: reconciliation before new payments).</summary>
 public sealed class ReconciliationWorker(IServiceScopeFactory scopes, ILogger<ReconciliationWorker> logger) : BackgroundService

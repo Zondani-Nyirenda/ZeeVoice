@@ -18,6 +18,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IPaymentProviderResolver, PaymentProviderResolver>();
         services.AddScoped<ITransactionService, TransactionService>();
+        services.AddScoped<IPayeeService, PayeeService>();
 
         // Tool registry: every tool the AI can call must be registered here.
         foreach (var tool in DeviceTools.All()) services.AddSingleton(tool);

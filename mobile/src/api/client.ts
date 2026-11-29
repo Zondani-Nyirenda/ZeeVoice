@@ -1,7 +1,7 @@
 import {API_BASE_URL} from '../config';
 import {secureStore} from '../auth/secureStore';
 import type {
-  AssistantResponse, AuthResponse, ConversationSummary, DeviceInfo, Settings, Transaction,
+  AssistantResponse, AuthResponse, ConversationSummary, DeviceInfo, Payee, Settings, Transaction,
 } from './types';
 
 export class ApiError extends Error {
@@ -16,6 +16,14 @@ let onSessionExpired: () => void = () => {};
 
 export const session = {
   setAccessToken: (t: string | null) => { accessToken = t; },
+  /** For the SignalR connection, which authenticates with the current access token. Refreshes first if needed. */
+  async freshAccessToken(): Promise<string> {
+    if (!accessToken) {
+      refreshing ??= refresh().finally(() => { refreshing = null; });
+      await refreshing;
+    }
+    return accessToken ?? '';
+  },
   onExpired: (cb: () => void) => { onSessionExpired = cb; },
 };
 
@@ -78,6 +86,9 @@ export const api = {
   login: (b: {email: string; password: string; device: DeviceInfo}) => request<AuthResponse>('POST', '/api/auth/login', b),
   logout: (refreshToken: string) => request<void>('POST', '/api/auth/logout', {refreshToken}),
   tryRestore: refresh,
+  forgotPassword: (email: string) => request<{message: string}>('POST', '/api/auth/forgot-password', {email}),
+  resetPassword: (email: string, code: string, newPassword: string) =>
+    request<void>('POST', '/api/auth/reset-password', {email, code, newPassword}),
 
   sendMessage: (text: string, conversationId: string | null, grantedPermissions: string[]) =>
     request<AssistantResponse>('POST', '/api/assistant/messages', {text, conversationId, grantedPermissions}),
@@ -93,6 +104,9 @@ export const api = {
   saveSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
   reportDeviceStatus: (isDefaultAssistant: boolean, permissions: {permission: string; granted: boolean}[]) =>
     request<void>('PUT', '/api/devices/current/status', {isDefaultAssistant, permissions}),
+
+  payees: () => request<Payee[]>('GET', '/api/payees'),
+  deletePayee: (id: string) => request<void>('DELETE', `/api/payees/${id}`),
 
   conversations: () => request<ConversationSummary[]>('GET', '/api/conversations'),
   deleteAllConversations: () => request<void>('DELETE', '/api/conversations'),

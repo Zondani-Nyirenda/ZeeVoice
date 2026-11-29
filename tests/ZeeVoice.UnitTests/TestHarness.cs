@@ -58,7 +58,7 @@ public sealed class TestHarness : IDisposable
         Audit = new AuditService(Db, Redactor);
         Transactions = new TransactionService(Db, new PaymentProviderResolver([Provider]), Audit,
             new NotificationService(Db, Notifier, NullLogger<NotificationService>.Instance),
-            new UserDirectory(Db), Clock, NullLogger<TransactionService>.Instance);
+            new UserDirectory(Db), new PayeeService(Db), Notifier, Clock, NullLogger<TransactionService>.Instance);
     }
 
     public Task<TransactionDto> PreviewAsync(decimal amount, string to = "0977123456") =>

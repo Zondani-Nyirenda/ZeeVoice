@@ -6,7 +6,7 @@ type Listener = (payload: any) => void;
 const listeners = new Map<string, Set<Listener>>();
 const emit = (event: string, payload: any) => listeners.get(event)?.forEach(cb => cb(payload));
 
-export type ZeeEvent = 'zee:listening' | 'zee:partial' | 'zee:result' | 'zee:error' | 'zee:level' | 'zee:speaking';
+export type ZeeEvent = 'zee:listening' | 'zee:partial' | 'zee:result' | 'zee:error' | 'zee:level' | 'zee:speaking' | 'zee:wake';
 
 let recognition: any = null;
 let wakeWord = false;
@@ -117,5 +117,6 @@ export const Zee = {
   openNotificationAccessSettings: () => toast('📱 On a phone: opens Notification access settings.'),
   async startWakeWord() { wakeWord = true; toast('📱 On a phone: "Hey Zee" listening starts with a visible notification.'); },
   stopWakeWord: () => { wakeWord = false; },
+  resumeWakeWord: () => {},
   async requestCorePermissions() {},
 };

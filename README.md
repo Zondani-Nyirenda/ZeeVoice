@@ -27,7 +27,7 @@ Safeguards: a retry with the same key never pays twice (also enforced by a uniqu
 Requires the .NET 10 SDK.
 
 ```bash
-dotnet test                                   # 45 tests
+dotnet test                                   # 62 tests
 dotnet run --project src/ZeeVoice.API --urls http://localhost:5080
 # Swagger: http://localhost:5080/swagger
 ```
@@ -50,6 +50,26 @@ Recipients ending in `0000` are "not registered".
 dotnet user-secrets --project src/ZeeVoice.API set "OpenAI:ApiKey" "sk-..."
 ```
 
+## What needs a key (and what doesn't)
+
+| Feature | Needs | Without it |
+|---|---|---|
+| "Hey Zee" wake word | Nothing. Vosk runs offline on the phone; the ~40 MB model downloads the first time it is switched on | — |
+| Speech to text / text to speech | Nothing. Android's built-in recogniser and voice | — |
+| Phone commands (open app, call, alarm, battery, camera) | Nothing. Matched on the server without AI | — |
+| Everything else the assistant understands, payments by voice | `OpenAI:ApiKey` | Only the phone commands above work |
+| Realtime (speech-to-speech) sessions | `OpenAI:ApiKey` | `POST /api/assistant/realtime/session` returns 503 |
+| MTN MoMo | `Payments:MtnMomo` Collection + Disbursement credentials from momodeveloper.mtn.com | `MTN_ZM` stays disabled |
+| Airtel Money | `Payments:AirtelMoney` client id/secret + encrypted merchant disbursement PIN from developers.airtel.africa | `AIRTEL_ZM` stays disabled |
+| Password reset SMS | `AfricasTalking:Username` + `ApiKey` | Development: the code is written to the server log. Production: not sent |
+| USSD menu | `Ussd:Enabled`, `Ussd:CallbackSecret`, plus a short code from the operators via Africa's Talking | Endpoint returns 404 |
+
+A provider row is enabled automatically at startup when its credentials are present, and disabled when they are not. Test the MTN sandbox (`TargetEnvironment: sandbox`, `Currency: EUR`) and Airtel UAT end to end before pointing at production.
+
+**How MTN and Airtel payments work:** ZeeVoice acts as the merchant. It asks the provider to collect *amount + fee* from the sender, and the provider shows the sender its own PIN prompt. Once that succeeds, ZeeVoice pays *amount* to the recipient from its merchant wallet. Both steps use ids derived from the transaction id, so a retry can't pay twice. If the sender is debited but the payout fails, the transaction stays `Uncertain` (never "failed"), new payments are blocked, and a critical log line asks operations to refund or complete it.
+
+**USSD:** register `https://<host>/api/ussd/africastalking?key=<CallbackSecret>` as the callback. Menu: 1 Send money (number → amount → confirm), 2 Last payment status. The network vouches for the caller's number; confirming only triggers the provider's PIN prompt on that same phone.
+
 `appsettings.Development.json` contains **development-only** placeholder secrets. Production values for `Jwt:SigningKey`, `ConnectionStrings:Default`, `OpenAI:ApiKey` and `Webhooks:Secrets:*` must come from a secrets store (Azure Key Vault or environment variables). The API refuses to start without a 32-byte signing key.
 
 ## Run the mobile app
@@ -64,14 +84,26 @@ npx react-native run-android      # with the API running; the emulator reaches i
 
 Then, on the phone: grant the microphone permission. For the system assistant gesture, choose **Settings → Default apps → Digital assistant app → ZeeVoice AI**. Grant notification access to let Zee read notifications.
 
+**"Hey Zee":** turn on *Listen for "Hey Zee"* in Settings. The first time, the phone downloads the offline speech model (~40 MB; the notification shows progress). After that:
+- app open → Zee starts listening straight away;
+- app in the background and Zee is the default digital assistant → the assistant screen opens over whatever you're doing;
+- otherwise → a "Hey! I'm listening" notification opens Zee.
+
+The wake-word listener hands the microphone to Android's speech recogniser while you talk, and takes it back about 1.5 seconds after the conversation ends.
+
 ## Status
 
-**Done (Phase 1 foundation, plus the core of Phases 2–5):** auth with rotating refresh tokens, device registration, tool registry (11 phone tools, 5 financial), agent loop with OpenAI tool calling and an offline fallback for basic commands, transaction preview/confirm/reconcile, webhooks, notifications, conversation history with deletion, and the app screens (sign-in, assistant, confirm card, activity, settings/permissions).
+**Done:** auth with rotating refresh tokens, device registration, tool registry (11 phone tools, 5 financial), agent loop with OpenAI tool calling and an offline fallback for basic commands, transaction preview/confirm/reconcile, webhooks, notifications, conversation history with deletion, and the app screens (sign-in, assistant, confirm card, activity, settings/permissions). Also:
+- **Wake word** with Vosk (offline, no key), including microphone hand-off and three ways of opening Zee.
+- **MTN MoMo and Airtel Money adapters** (collect-then-payout). Written against the published APIs but **not yet run against either provider**: there are no credentials yet.
+- **USSD menu** (Africa's Talking format). Going live needs a short code.
+- **Live updates in the app** over SignalR (transaction state and notifications), with slow polling as a fallback.
+- **Password reset** with a 6-digit SMS code. A code works once, 5 wrong codes lock the account for 15 minutes, a successful reset signs out every device, and responses never reveal whether an email exists.
+- **Saved recipients**: after a successful transfer, "send K50 to Mary" resolves Mary's number on the server, asks which one when the name is ambiguous, and asks for the number when it's unknown. Listed and deletable in Settings (`GET/DELETE /api/payees`).
+- **Bemba and Nyanja replies** (language setting), plus a few local verbs (*tsegula*, *fungula*, *imbila*) for offline commands. These need review by native speakers.
+- **Realtime voice, server side**: `POST /api/assistant/realtime/session` creates a 10-minute OpenAI Realtime key with Zee's instructions and tools; `POST /api/assistant/realtime/tools` runs the model's tool calls through the same registry and preview-only money rules.
 
-**Not done yet:**
-- **Wake-word engine.** `WakeWordService` runs as a foreground microphone service with the listening notification, but uses `NoopWakeWordEngine`. Plug in Porcupine (needs a "Hey Zee" keyword plus an AccessKey) or openWakeWord.
-- **Real MTN MoMo / Airtel Money adapters.** These need provider API access and sandbox credentials. Implement `IPaymentProvider`; the rows are seeded as disabled.
-- **USSD module (Phase 6).** Depends on operator agreements.
-- **SignalR client in the app.** The app polls for results today; the hub already exists.
-- **Not yet built on a device:** the Android/Kotlin code has not been compiled on a machine with the Android SDK.
-- Account recovery (password reset), contact-name → number lookup on the server side, multilingual (Bemba/Nyanja), and the Realtime voice API.
+**Still open:**
+- **Realtime voice in the app.** The phone side needs WebRTC (`react-native-webrtc`) to stream audio with the session key. The app uses on-device speech recognition plus text messages today.
+- **Provider and operator access:** MTN and Airtel credentials, an Africa's Talking account for SMS, and a USSD short code.
+- **Tests on a real phone,** especially wake-word accuracy in noisy places. If Vosk isn't accurate enough, the upgrade is a trained "Hey Zee" keyword with Porcupine (needs a Picovoice AccessKey) or openWakeWord, behind the same `WakeWordEngine` interface.

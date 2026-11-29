@@ -1,5 +1,6 @@
 import {create} from 'zustand';
 import {ApiError, api, newIdempotencyKey} from '../api/client';
+import {realtime} from '../api/realtime';
 import type {AssistantState, Transaction} from '../api/types';
 import {Zee} from '../native/ZeeAssistant';
 
@@ -23,7 +24,39 @@ type State = {
 };
 
 const FINAL: Transaction['status'][] = ['Succeeded', 'Failed', 'Cancelled', 'Expired'];
-const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+/**
+ * Resolves with the transaction once it reaches a final state, or with its latest state after `timeoutMs`.
+ * Listens for the server's live "transaction" push; polls as a fallback (slowly while the live connection is up).
+ */
+function waitForFinal(tx: Transaction, timeoutMs = 120_000): Promise<Transaction> {
+  return new Promise(resolve => {
+    let latest = tx;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (t: Transaction) => {
+      if (done) return;
+      done = true;
+      unsubscribe();
+      clearTimeout(timer);
+      clearTimeout(deadline);
+      resolve(t);
+    };
+    const consider = (t: Transaction) => {
+      if (t.id !== tx.id) return;
+      latest = t;
+      if (FINAL.includes(t.status)) finish(t);
+    };
+    const unsubscribe = realtime.onTransaction(consider);
+    const deadline = setTimeout(() => finish(latest), timeoutMs);
+    const poll = async () => {
+      if (done) return;
+      try { consider(await api.transaction(tx.id)); } catch {}
+      if (!done) timer = setTimeout(poll, realtime.connected ? 15_000 : 4_000);
+    };
+    timer = setTimeout(poll, realtime.connected ? 15_000 : 4_000);
+  });
+}
 
 async function grantedPermissions(): Promise<string[]> {
   try {
@@ -39,6 +72,13 @@ export const useAssistant = create<State>((set, get) => {
     set(s => ({lines: [...s.lines, {role: 'assistant', text}]}));
     Zee.speak(text, get().speechRate).catch(() => {});
   };
+
+  // "Hey Zee" heard while the app is open: start listening, unless something needs finishing first.
+  Zee.on('zee:wake', () => {
+    const s = get().state;
+    if (s === 'idle') get().listen();
+    else Zee.resumeWakeWord();
+  });
 
   // Native speech events -> state
   Zee.on('zee:partial', (t: string) => set({partial: t}));
@@ -122,10 +162,7 @@ export const useAssistant = create<State>((set, get) => {
         let tx = await api.confirmTransaction(pending.id, method, confirmKey);
         say(tx.spokenSummary);
         // Wait for the provider's real result (customer approves on the provider prompt with their PIN).
-        for (let i = 0; i < 30 && !FINAL.includes(tx.status); i++) {
-          await sleep(4000);
-          tx = await api.transaction(tx.id);
-        }
+        if (!FINAL.includes(tx.status)) tx = await waitForFinal(tx);
         if (FINAL.includes(tx.status)) say(tx.spokenSummary);
         else say("It's still processing. I'll notify you when your provider confirms it.");
         set({state: 'idle', pending: null, confirmKey: null});

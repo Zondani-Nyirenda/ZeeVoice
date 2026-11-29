@@ -1,13 +1,19 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {Alert, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {api} from '../api/client';
-import type {Settings} from '../api/types';
+import type {Payee, Settings} from '../api/types';
 import {Zee} from '../native/ZeeAssistant';
 import {useAssistant} from '../store/assistantStore';
 import {useAuth} from '../store/authStore';
 import {colors} from '../theme';
 
 type Status = Awaited<ReturnType<typeof Zee.status>>;
+
+const languages = [
+  {tag: 'en-ZM', label: 'English'},
+  {tag: 'bem-ZM', label: 'Bemba'},
+  {tag: 'ny-ZM', label: 'Nyanja'},
+];
 
 const permissionLabels: Record<string, string> = {
   'android.permission.RECORD_AUDIO': 'Microphone',
@@ -21,6 +27,7 @@ export function SettingsScreen() {
   const resetConversation = useAssistant(s => s.reset);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [payees, setPayees] = useState<Payee[]>([]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -33,6 +40,7 @@ export function SettingsScreen() {
 
   useEffect(() => {
     api.settings().then(setSettings).catch(() => {});
+    api.payees().then(setPayees).catch(() => {});
     refreshStatus();
     // Re-check after the user returns from system settings.
     const sub = AppState.addEventListener('change', s => { if (s === 'active') refreshStatus(); });
@@ -56,6 +64,14 @@ export function SettingsScreen() {
     }
   };
 
+  const removePayee = (p: Payee) => Alert.alert(`Forget ${p.name}?`, `Zee will no longer find ${p.recipientAccount} by name.`, [
+    {text: 'Cancel', style: 'cancel'},
+    {text: 'Forget', style: 'destructive', onPress: async () => {
+      await api.deletePayee(p.id).catch(() => {});
+      setPayees(list => list.filter(x => x.id !== p.id));
+    }},
+  ]);
+
   const deleteHistory = () => Alert.alert('Delete conversation history?', 'Transaction records are kept for your security.', [
     {text: 'Cancel', style: 'cancel'},
     {text: 'Delete', style: 'destructive', onPress: async () => { await api.deleteAllConversations().catch(() => {}); resetConversation(); }},
@@ -68,6 +84,21 @@ export function SettingsScreen() {
           hint="A notification stays visible while listening. Audio for the wake word is processed on this phone." />
         <Row label="Default digital assistant" value={status?.isDefaultAssistant ? 'Yes' : 'No'}
           action={status?.isDefaultAssistant ? undefined : {label: 'Set up', onPress: Zee.openAssistantSettings}} />
+      </Section>
+
+      <Section title="Language">
+        <View style={styles.chips}>
+          {languages.map(l => {
+            const on = (settings?.language ?? 'en-ZM') === l.tag;
+            return (
+              <Pressable key={l.tag} onPress={() => save({language: l.tag})} style={[styles.chip, on && styles.chipOn]}
+                accessibilityRole="radio" accessibilityState={{selected: on}}>
+                <Text style={[styles.chipText, on && styles.chipTextOn]}>{l.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={styles.hint}>Zee replies in this language. You can mix it with English when you speak. Phone commands like "open WhatsApp" work in any of them.</Text>
       </Section>
 
       <Section title="Permissions">
@@ -84,6 +115,14 @@ export function SettingsScreen() {
         <Row label="Default provider" value={settings?.defaultPaymentProvider ?? 'Not set'} />
         <Row label="Per-payment limit" value={settings ? `K${settings.transactionLimit.toFixed(0)}` : '…'} />
         <Text style={styles.hint}>Every payment needs your fingerprint or screen lock, then your provider's own PIN prompt.</Text>
+      </Section>
+
+      <Section title="Saved recipients">
+        {payees.length === 0
+          ? <Text style={styles.hint}>People you pay successfully are saved here, so you can say "send K50 to Mary" next time.</Text>
+          : payees.map(p => (
+            <Row key={p.id} label={p.name} value={p.recipientAccount} action={{label: 'Forget', onPress: () => removePayee(p)}} />
+          ))}
       </Section>
 
       <Section title="Privacy">
@@ -140,6 +179,11 @@ const styles = StyleSheet.create({
   link: {color: colors.primary, fontSize: 15, fontWeight: '600'},
   hint: {color: colors.textMuted, fontSize: 13, lineHeight: 18},
   danger: {color: colors.danger, fontSize: 15},
+  chips: {flexDirection: 'row', gap: 8, flexWrap: 'wrap'},
+  chip: {borderColor: colors.border, borderWidth: 1, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16},
+  chipOn: {backgroundColor: colors.primary, borderColor: colors.primary},
+  chipText: {color: colors.text, fontSize: 15},
+  chipTextOn: {color: colors.primaryText, fontWeight: '700'},
   signOut: {padding: 16, alignItems: 'center'},
   signOutText: {color: colors.danger, fontSize: 16, fontWeight: '600'},
 });

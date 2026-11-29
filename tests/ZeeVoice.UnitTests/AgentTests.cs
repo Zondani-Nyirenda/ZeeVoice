@@ -24,7 +24,7 @@ public class AgentTests
 {
     private static (AgentOrchestrator Agent, ToolRegistry Registry) Build(TestHarness h, IChatModel model)
     {
-        var tools = DeviceTools.All().Concat<ITool>([new PreviewTransferTool(h.Transactions), new CheckTransactionStatusTool(h.Transactions)]);
+        var tools = DeviceTools.All().Concat<ITool>([new PreviewTransferTool(h.Transactions, new ZeeVoice.Application.MobileMoney.PayeeService(h.Db)), new CheckTransactionStatusTool(h.Transactions)]);
         var registry = new ToolRegistry(tools, h.Db, h.Audit, h.Redactor, NullLogger<ToolRegistry>.Instance);
         return (new AgentOrchestrator(h.Db, registry, model, h.Redactor, h.Audit, NullLogger<AgentOrchestrator>.Instance), registry);
     }

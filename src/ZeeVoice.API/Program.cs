@@ -68,6 +68,8 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddCors(o => o.AddPolicy("dev-web-preview", p =>
     p.WithOrigins("http://localhost:5173").AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddSignalR();
+builder.Services.AddMemoryCache();
+builder.Services.Configure<ZeeVoice.API.Controllers.UssdOptions>(builder.Configuration.GetSection(ZeeVoice.API.Controllers.UssdOptions.Section));
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, SubUserIdProvider>();
 builder.Services.AddSingleton<IRealtimeNotifier, SignalRNotifier>();
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
@@ -97,7 +99,8 @@ using (var scope = app.Services.CreateScope())
         await db.Database.MigrateAsync();
     else if (!db.Database.IsRelational())
         await db.Database.EnsureCreatedAsync();
-    await DbSeeder.SeedAsync(db, includeSandbox: app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Payments:EnableSandbox"));
+    await DbSeeder.SeedAsync(db, includeSandbox: app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Payments:EnableSandbox"),
+        scope.ServiceProvider.GetRequiredService<PaymentProviderStatus>());
 }
 
 app.UseExceptionHandler();

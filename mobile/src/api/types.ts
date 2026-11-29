@@ -64,3 +64,5 @@ export type Settings = {
 };
 
 export type ConversationSummary = {id: string; title: string | null; lastActivityAt: string};
+
+export type Payee = {id: string; name: string; recipientAccount: string; providerCode: string | null; timesUsed: number; lastUsedAt: string};

@@ -22,19 +22,36 @@ file static class Fin
         Transaction: tx);
 }
 
-public sealed class PreviewTransferTool(ITransactionService transactions) : ITool
+public sealed class PreviewTransferTool(ITransactionService transactions, IPayeeService payees) : ITool
 {
     public ToolDefinition Definition { get; } = Fin.Def("PreviewTransfer",
-        "Prepare a mobile money transfer for the user to confirm. Does not send money.", RiskLevel.High, true,
+        "Prepare a mobile money transfer for the user to confirm. Does not send money. Give recipientPhone if the user said a " +
+        "number; otherwise give only recipientName and it is looked up among people the user has paid before.", RiskLevel.High, true,
         new ToolParameter("amount", "number", "Amount in Zambian Kwacha"),
-        new ToolParameter("recipientPhone", "string", "Recipient's mobile number. If the user gave a contact name, ask for or look up the number first."),
+        new ToolParameter("recipientPhone", "string", "Recipient's mobile number, if the user said one", Required: false),
         new ToolParameter("recipientName", "string", "Name the user used for the recipient", Required: false),
         Fin.Provider);
 
     public async Task<ToolResult> ExecuteAsync(ToolContext ctx, JsonElement a)
     {
+        var phone = a.GetString("recipientPhone");
+        var name = a.GetString("recipientName");
+        if (string.IsNullOrWhiteSpace(phone))
+        {
+            if (string.IsNullOrWhiteSpace(name)) return ToolResult.Fail("Ask the user who to send the money to.");
+            var match = await payees.FindAsync(ctx.UserId, name, ctx.CancellationToken);
+            if (match.Single is { } p)
+                phone = p.RecipientAccount;
+            else if (match.Candidates.Count > 1)
+                return ToolResult.Fail($"Several saved recipients match {name}: " +
+                    string.Join("; ", match.Candidates.Take(3).Select(c => $"{c.Name} ending {c.RecipientAccount[^3..]}")) +
+                    ". Ask the user which one they mean, or for the number.");
+            else
+                return ToolResult.Fail($"{name} is not among the people the user has paid before. Ask the user for {name}'s mobile number.");
+        }
+
         var tx = await transactions.PreviewAsync(ctx.UserId, new PreviewTransactionCommand(
-            TransactionType.Transfer, a.GetDecimal("amount") ?? 0, a.GetString("recipientPhone")!, a.GetString("recipientName"),
+            TransactionType.Transfer, a.GetDecimal("amount") ?? 0, phone, name,
             a.GetString("provider"), null, ctx.ConversationId), ctx.CancellationToken);
         return Fin.Preview(tx);
     }

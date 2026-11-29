@@ -20,6 +20,7 @@ public interface IAppDbContext
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<SecurityEvent> SecurityEvents { get; }
     DbSet<IntegrationLog> IntegrationLogs { get; }
+    DbSet<Payee> Payees { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

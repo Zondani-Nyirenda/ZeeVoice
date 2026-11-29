@@ -19,6 +19,9 @@ public sealed class OpenAiOptions
     public string BaseUrl { get; set; } = "https://api.openai.com/v1/";
     public string Model { get; set; } = "gpt-4.1-mini";
     public int TimeoutSeconds { get; set; } = 20;
+    /// <summary>Speech-to-speech model for Realtime sessions.</summary>
+    public string RealtimeModel { get; set; } = "gpt-realtime";
+    public string RealtimeVoice { get; set; } = "marin";
 }
 
 /// <summary>OpenAI Chat Completions with function calling. Text in, text/tool-calls out (STT/TTS happen on device or via Realtime later).</summary>

@@ -12,7 +12,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -65,11 +68,6 @@ interface WakeWordEngine {
     fun stop()
 }
 
-/** Placeholder until an engine is chosen: keeps the service/notification flow testable without listening to anything. */
-class NoopWakeWordEngine : WakeWordEngine {
-    override fun start(onDetected: () -> Unit) {}
-    override fun stop() {}
-}
 
 /**
  * Foreground service (type "microphone") that hosts the wake-word engine. Android requires the persistent
@@ -78,36 +76,75 @@ class NoopWakeWordEngine : WakeWordEngine {
 class WakeWordService : Service() {
     companion object {
         @Volatile var isRunning = false
+        @Volatile private var instance: WakeWordService? = null
+        /** Set by the React Native module while the app is on screen; returns true if it handled the wake word. */
+        @Volatile var foregroundHandler: (() -> Boolean)? = null
         private const val ACTION_STOP = "com.zeevoice.app.STOP_LISTENING"
         private const val ID = 1001
+        private val main = Handler(Looper.getMainLooper())
+        private val RESUME_TOKEN = Any()
+
+        /** The assistant's own speech recogniser needs the microphone: release it for the conversation. */
+        fun pause() {
+            main.removeCallbacksAndMessages(RESUME_TOKEN)
+            main.post { instance?.let { it.paused = true; it.engine.stop() } }
+        }
+
+        /** Conversation over: listen for the wake word again (after a moment, so Zee's reply isn't picked up). */
+        fun resume(delayMs: Long = 1500) {
+            main.removeCallbacksAndMessages(RESUME_TOKEN)
+            main.postAtTime({ instance?.let { if (it.paused) { it.paused = false; it.engine.start(it::onWakeWord) } } },
+                RESUME_TOKEN, SystemClock.uptimeMillis() + delayMs)
+        }
     }
 
-    private val engine: WakeWordEngine = NoopWakeWordEngine()
+    private lateinit var engine: WakeWordEngine
+    @Volatile private var paused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        engine = VoskWakeWordEngine(this) { status -> updateNotification(status) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         Channels.ensure(this)
-        val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, Channels.LISTENING)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Zee is listening for \"Hey Zee\"")
-            .setContentText("Audio is processed on this phone. Tap to talk.")
-            .setContentIntent(Channels.openAppIntent(this, wake = true))
-            .addAction(0, "Stop listening", stop)
-            .setOngoing(true)
-            .build()
-        ServiceCompat.startForeground(this, ID, notification,
+        ServiceCompat.startForeground(this, ID, buildNotification("Starting…"),
             if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         isRunning = true
+        instance = this
+        paused = false
         engine.start(::onWakeWord)
         return START_STICKY // the system restarts the service after it is killed, where allowed
     }
 
+    private fun buildNotification(status: String): Notification {
+        val stop = PendingIntent.getService(this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, Channels.LISTENING)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Zee is listening for \"Hey Zee\"")
+            .setContentText(status)
+            .setContentIntent(Channels.openAppIntent(this, wake = true))
+            .addAction(0, "Stop listening", stop)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private fun updateNotification(status: String) {
+        if (isRunning) getSystemService(NotificationManager::class.java).notify(ID, buildNotification(status))
+    }
+
     private fun onWakeWord() {
-        // Android blocks activity starts from the background, so a full-screen/heads-up notification hands off to the UI.
-        // When Zee is the default assistant, the system assistant session (below) is the smoother path.
+        paused = true // the engine released the mic; resume() is called when the conversation ends
+        // 1. App on screen: start listening right there.
+        if (foregroundHandler?.invoke() == true) return
+        // 2. Zee is the default digital assistant: the system lets it open its session from the background.
+        if (ZeeVoiceInteractionService.showFromWakeWord()) return
+        // 3. Otherwise Android blocks activity starts from the background, so a full-screen/heads-up notification
+        //    hands off to the UI.
         val n: Notification = NotificationCompat.Builder(this, Channels.WAKE)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Hey! I'm listening")
@@ -117,11 +154,13 @@ class WakeWordService : Service() {
             .setAutoCancel(true)
             .build()
         getSystemService(NotificationManager::class.java).notify(1002, n)
+        resume(8000) // if the user ignores the notification, go back to listening
     }
 
     override fun onDestroy() {
         engine.stop()
         isRunning = false
+        instance = null
         super.onDestroy()
     }
 }
@@ -176,7 +215,21 @@ class ZeeNotificationListener : NotificationListenerService() {
 
 // ---------- System assistant integration (selectable under Settings > Default apps > Digital assistant) ----------
 
-class ZeeVoiceInteractionService : VoiceInteractionService()
+class ZeeVoiceInteractionService : VoiceInteractionService() {
+    companion object {
+        @Volatile private var ready: ZeeVoiceInteractionService? = null
+
+        /** Opens Zee's assistant session (allowed from the background for the default assistant). */
+        fun showFromWakeWord(): Boolean {
+            val s = ready ?: return false
+            return runCatching { s.showSession(Bundle().apply { putBoolean(MainActivity.EXTRA_START_LISTENING, true) }, 0); true }
+                .getOrDefault(false)
+        }
+    }
+
+    override fun onReady() { super.onReady(); ready = this }
+    override fun onShutdown() { ready = null; super.onShutdown() }
+}
 
 class ZeeVoiceInteractionSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = ZeeSession(this)

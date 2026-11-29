@@ -33,6 +33,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -49,9 +50,26 @@ import java.util.Locale
  *
  * Nothing in here ever handles a mobile-money PIN. PIN entry happens on the provider's own prompt.
  */
-class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
+class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx), LifecycleEventListener {
+
+    companion object {
+        @Volatile private var current: ZeeAssistantModule? = null
+
+        /** MainActivity got a new "start listening" intent while already running (singleTask). */
+        fun onStartListeningIntent() { current?.emit("zee:wake", null) }
+    }
 
     override fun getName() = "ZeeAssistant"
+
+    @Volatile private var resumed = false
+
+    override fun onHostResume() {
+        resumed = true
+        // While the app is on screen, a detected wake word starts listening directly instead of via a notification.
+        WakeWordService.foregroundHandler = { if (resumed && ctx.hasActiveReactInstance()) { emit("zee:wake", null); true } else false }
+    }
+    override fun onHostPause() { resumed = false }
+    override fun onHostDestroy() { resumed = false; WakeWordService.foregroundHandler = null }
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -59,6 +77,8 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
     private var ttsReady = false
 
     init {
+        current = this
+        ctx.addLifecycleEventListener(this)
         tts = TextToSpeech(ctx) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
@@ -86,6 +106,7 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
     fun startListening(languageTag: String, promise: Promise) {
         if (!granted(Manifest.permission.RECORD_AUDIO)) return promise.reject("permission", "Microphone permission is required.")
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) return promise.reject("unavailable", "Speech recognition is not available on this device.")
+        WakeWordService.pause() // one microphone user at a time
         main.post {
             tts?.stop() // barge-in: the user interrupting stops speech output (FR-03)
             recognizer?.destroy()
@@ -99,8 +120,10 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
                     override fun onError(error: Int) {
                         emit("zee:listening", false)
                         emit("zee:error", errorText(error))
+                        WakeWordService.resume()
                     }
                     override fun onResults(results: Bundle?) {
+                        WakeWordService.resume()
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         emit("zee:result", text)
                     }
@@ -123,6 +146,7 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
     @ReactMethod
     fun stopListening() {
         main.post { recognizer?.stopListening() }
+        WakeWordService.resume()
     }
 
     private fun errorText(code: Int) = when (code) {
@@ -324,6 +348,10 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
         promise.resolve(null)
     }
 
+    /** Called by the app when a wake word arrived but it could not start a conversation (e.g. a payment is on screen). */
+    @ReactMethod
+    fun resumeWakeWord() { WakeWordService.resume() }
+
     @ReactMethod
     fun stopWakeWord() {
         ctx.stopService(Intent(ctx, WakeWordService::class.java))
@@ -332,6 +360,9 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
     private fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 
     override fun invalidate() {
+        if (current === this) current = null
+        WakeWordService.foregroundHandler = null
+        ctx.removeLifecycleEventListener(this)
         main.post { recognizer?.destroy(); recognizer = null }
         tts?.shutdown()
         super.invalidate()

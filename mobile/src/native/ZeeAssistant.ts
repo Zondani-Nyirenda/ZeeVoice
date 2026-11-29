@@ -22,6 +22,7 @@ type Native = {
   openNotificationAccessSettings(): void;
   startWakeWord(): Promise<void>;
   stopWakeWord(): void;
+  resumeWakeWord(): void;
 };
 
 const native: Native | undefined = Platform.OS === 'android' ? NativeModules.ZeeAssistant : undefined;
@@ -32,7 +33,8 @@ function requireNative(): Native {
   return native;
 }
 
-export type ZeeEvent = 'zee:listening' | 'zee:partial' | 'zee:result' | 'zee:error' | 'zee:level' | 'zee:speaking';
+/** zee:wake = "Hey Zee" was heard (or the assistant gesture used) while the app is open. */
+export type ZeeEvent = 'zee:listening' | 'zee:partial' | 'zee:result' | 'zee:error' | 'zee:level' | 'zee:speaking' | 'zee:wake';
 
 export const Zee = {
   on(event: ZeeEvent, cb: (payload: any) => void) {
@@ -50,6 +52,7 @@ export const Zee = {
   openNotificationAccessSettings: () => native?.openNotificationAccessSettings(),
   startWakeWord: () => requireNative().startWakeWord(),
   stopWakeWord: () => native?.stopWakeWord(),
+  resumeWakeWord: () => native?.resumeWakeWord(),
 
   async requestCorePermissions(): Promise<void> {
     if (Platform.OS !== 'android') return;

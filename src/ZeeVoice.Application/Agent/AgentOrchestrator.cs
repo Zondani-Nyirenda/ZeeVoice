@@ -79,7 +79,7 @@ public sealed class AgentOrchestrator(
         }
         else
         {
-            (reply, pending) = await RunModelLoopAsync(conversation, userText, context, actions, newMessages, ct);
+            (reply, pending) = await RunModelLoopAsync(conversation, userText, settings?.Language, context, actions, newMessages, ct);
         }
 
         newMessages.Add(new ConversationMessage { ConversationId = conversation.Id, Role = MessageRole.Assistant, Content = redactor.Redact(reply).Text });
@@ -92,7 +92,7 @@ public sealed class AgentOrchestrator(
     }
 
     private async Task<(string Reply, TransactionDto? Pending)> RunModelLoopAsync(
-        Conversation conversation, string userText, ToolContext context, List<DeviceAction> actions,
+        Conversation conversation, string userText, string? language, ToolContext context, List<DeviceAction> actions,
         List<ConversationMessage> newMessages, CancellationToken ct)
     {
         var history = await db.ConversationMessages.AsNoTracking()
@@ -100,7 +100,10 @@ public sealed class AgentOrchestrator(
             .OrderByDescending(m => m.CreatedAt).Take(HistoryMessages).ToListAsync(ct);
         history.Reverse();
 
-        var messages = new List<ModelMessage> { new(MessageRole.System, AgentPrompts.System) };
+        var messages = new List<ModelMessage>
+        {
+            new(MessageRole.System, AgentPrompts.System + "\n" + AgentPrompts.LanguageInstruction(language))
+        };
         // Only replay user/assistant text; dangling tool messages from a truncated window would be rejected by the API.
         messages.AddRange(history.Where(m => m.Role is MessageRole.User or MessageRole.Assistant && m.ToolCallsJson is null)
             .Select(m => new ModelMessage(m.Role, m.Content)));

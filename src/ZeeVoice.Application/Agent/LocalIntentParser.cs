@@ -9,16 +9,18 @@ public sealed record LocalIntent(string ToolName, string ArgumentsJson);
 /// <summary>
 /// High-precision patterns for simple phone commands, so they work fast and without the cloud model (SRS §4 Performance).
 /// Anything that doesn't match exactly goes to the model. Financial commands are never handled locally.
+/// Also accepts a few Nyanja verbs (imbila/imbira = call, tsegula = open) and Bemba ones (fungula/isula = open).
+/// These need review by native speakers before release; anything they miss still reaches the model.
 /// </summary>
 public static partial class LocalIntentParser
 {
-    [GeneratedRegex(@"^(?:please\s+)?(?:call|phone|ring|dial)\s+(?<who>[\p{L}\d\s\+\-']{2,40}?)(?:\s+(?:please|now))?[.!]?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:please\s+)?(?:call|phone|ring|dial|imbila|imbira)\s+(?<who>[\p{L}\d\s\+\-']{2,40}?)(?:\s+(?:please|now))?[.!]?$", RegexOptions.IgnoreCase)]
     private static partial Regex Call();
 
     [GeneratedRegex(@"^(?:please\s+)?(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(?<h>\d{1,2})(?:[:.](?<m>\d{2}))?\s*(?<ampm>a\.?m\.?|p\.?m\.?)?[.!]?$", RegexOptions.IgnoreCase)]
     private static partial Regex Alarm();
 
-    [GeneratedRegex(@"^(?:please\s+)?(?:open|launch|start)\s+(?:the\s+)?(?<app>[\p{L}\d\s]{2,30}?)(?:\s+app)?[.!]?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:please\s+)?(?:open|launch|start|tsegula|segula|fungula|isula)\s+(?:the\s+)?(?<app>[\p{L}\d\s]{2,30}?)(?:\s+app)?[.!]?$", RegexOptions.IgnoreCase)]
     private static partial Regex OpenApp();
 
     [GeneratedRegex(@"^(?:what(?:'s| is)\s+(?:my\s+)?battery(?:\s+level)?|how much battery(?: do i have(?: left)?)?|check (?:my\s+)?battery)\??$", RegexOptions.IgnoreCase)]

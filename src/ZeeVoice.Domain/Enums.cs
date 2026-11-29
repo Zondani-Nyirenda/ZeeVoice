@@ -32,4 +32,5 @@ public enum MessageRole { User, Assistant, Tool, System }
 
 public enum NotificationType { TransactionSucceeded, TransactionFailed, Security, AssistantStatus, System }
 
-public enum SecurityEventType { LoginSucceeded, LoginFailed, TokenRefreshed, TokenReuseDetected, DeviceRegistered, WebhookSignatureInvalid, SensitiveDataRedacted }
+public enum SecurityEventType { LoginSucceeded, LoginFailed, TokenRefreshed, TokenReuseDetected, DeviceRegistered, WebhookSignatureInvalid, SensitiveDataRedacted,
+    PasswordResetRequested, PasswordResetCompleted, PasswordResetFailed, UssdSessionStarted }

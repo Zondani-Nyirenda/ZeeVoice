@@ -16,6 +16,41 @@ namespace ZeeVoice.API.Controllers;
 [Route("api/assistant")]
 public sealed class AssistantController(IAgentOrchestrator agent, IToolRegistry tools, IValidator<AssistantRequest> validator) : ControllerBase
 {
+    public sealed record RealtimeToolCall(string Name, string ArgumentsJson, Guid? ConversationId, IReadOnlyList<string>? GrantedPermissions);
+    public sealed record RealtimeToolResult(bool Success, string Output, DeviceAction? DeviceAction, Application.MobileMoney.TransactionDto? PendingTransaction);
+
+    /// <summary>
+    /// Starts a speech-to-speech session: returns a 10-minute key the phone uses to stream audio to the model.
+    /// The model's instructions and tools are fixed here, server-side; the phone cannot change them.
+    /// </summary>
+    [HttpPost("realtime/session")]
+    [EnableRateLimiting("assistant")]
+    public async Task<ActionResult<RealtimeSession>> CreateRealtimeSession([FromServices] IRealtimeSessionFactory sessions,
+        [FromServices] IAppDbContext db, CancellationToken ct)
+    {
+        if (!sessions.IsConfigured)
+            return Problem(statusCode: 503, title: "realtime_unavailable", detail: "Realtime voice needs an OpenAI API key on the server.");
+        var userId = User.UserId();
+        var language = await db.AssistantSettings.Where(s => s.UserId == userId).Select(s => s.Language).FirstOrDefaultAsync(ct);
+        var instructions = AgentPrompts.System + "\n" + AgentPrompts.LanguageInstruction(language);
+        return Ok(await sessions.CreateAsync(instructions, await tools.GetEnabledDefinitionsAsync(ct), ct));
+    }
+
+    /// <summary>
+    /// Runs one tool call the Realtime model made. Same registry, validation, permissions, audit and preview-only money
+    /// rules as text messages. Send Output back to the model as the function result.
+    /// </summary>
+    [HttpPost("realtime/tools")]
+    [EnableRateLimiting("assistant")]
+    public async Task<ActionResult<RealtimeToolResult>> RunRealtimeTool(RealtimeToolCall call, CancellationToken ct)
+    {
+        var ctx = new ToolContext(User.UserId(), call.ConversationId, User.DeviceId(),
+            new HashSet<string>(call.GrantedPermissions ?? [], StringComparer.Ordinal), ct);
+        var result = await tools.ExecuteAsync(call.Name, call.ArgumentsJson, ctx);
+        var output = System.Text.Json.JsonSerializer.Serialize(new { success = result.Success, message = result.Message });
+        return Ok(new RealtimeToolResult(result.Success, output, result.DeviceAction, result.Transaction));
+    }
+
     /// <summary>Send one transcribed utterance. Returns the spoken reply, device actions to run, and any transaction awaiting confirmation.</summary>
     [HttpPost("messages")]
     [EnableRateLimiting("assistant")]

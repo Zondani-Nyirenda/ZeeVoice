@@ -29,6 +29,8 @@ public sealed class TransactionService(
     IAuditService audit,
     INotificationService notifications,
     IUserDirectory users,
+    IPayeeService payees,
+    IRealtimeNotifier realtime,
     TimeProvider clock,
     ILogger<TransactionService> logger) : ITransactionService
 {
@@ -222,6 +224,7 @@ public sealed class TransactionService(
     private async Task ApplyOutcomeAsync(TransactionRequest tx, ProviderOutcome outcome, string? providerReference, string? message, CancellationToken ct)
     {
         var wasUnknown = tx.IsOutcomeUnknown;
+        var before = tx.Status;
         switch (outcome)
         {
             case ProviderOutcome.Pending:
@@ -237,7 +240,16 @@ public sealed class TransactionService(
                 if (tx.IsOutcomeUnknown) tx.MarkUncertain(message ?? "Status unknown.", Now);
                 break;
         }
+        if (before != TransactionStatus.Succeeded && tx.Status == TransactionStatus.Succeeded)
+            await payees.RecordSuccessfulTransferAsync(tx, ct);
         await db.SaveChangesAsync(ct);
+
+        if (before != tx.Status)
+        {
+            // Lets the app update the confirm card live instead of polling. Best effort: the app still polls slowly as a fallback.
+            try { await realtime.SendToUserAsync(tx.UserId, "transaction", TransactionDto.From(tx), ct); }
+            catch (Exception ex) { logger.LogWarning(ex, "Real-time transaction update failed for {TransactionId}", tx.Id); }
+        }
 
         if (wasUnknown && tx.IsTerminal)
         {

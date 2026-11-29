@@ -1,6 +1,7 @@
 import {Platform} from 'react-native';
 import {create} from 'zustand';
 import {api, session} from '../api/client';
+import {realtime} from '../api/realtime';
 import type {AuthResponse, DeviceInfo} from '../api/types';
 import {secureStore} from '../auth/secureStore';
 import {Zee} from '../native/ZeeAssistant';
@@ -29,6 +30,7 @@ export const useAuth = create<AuthState>((set, get) => {
     session.setAccessToken(a.accessToken);
     await secureStore.setRefreshToken(a.refreshToken);
     set({status: 'signedIn', fullName: a.fullName});
+    realtime.start();
   };
   session.onExpired(() => { get().logout(); });
 
@@ -38,6 +40,7 @@ export const useAuth = create<AuthState>((set, get) => {
     async restore() {
       const ok = await api.tryRestore().catch(() => false);
       set({status: ok ? 'signedIn' : 'signedOut'});
+      if (ok) realtime.start();
     },
     async login(email, password) {
       await signedIn(await api.login({email, password, device: await deviceInfo()}));
@@ -49,6 +52,7 @@ export const useAuth = create<AuthState>((set, get) => {
       const token = await secureStore.getRefreshToken();
       if (token) await api.logout(token).catch(() => {});
       Zee.stopWakeWord();
+      await realtime.stop();
       await secureStore.clear();
       session.setAccessToken(null);
       set({status: 'signedOut', fullName: null});

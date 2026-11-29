@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using ZeeVoice.API.Infrastructure;
 using ZeeVoice.Application.Audit;
 using ZeeVoice.Application.Common;
+using ZeeVoice.Application.Messaging;
 using ZeeVoice.Application.MobileMoney;
 using ZeeVoice.Application.Validation;
 using ZeeVoice.Domain;
@@ -70,6 +71,68 @@ public sealed class AuthController(
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthResponse>> Refresh(RefreshRequest req, CancellationToken ct) =>
         Ok(await tokens.RefreshAsync(req.RefreshToken, HttpContext.Connection.RemoteIpAddress?.ToString(), ct));
+
+    private const string ResetPurpose = "zee-reset-password";
+
+    /// <summary>
+    /// Sends a 6-digit reset code by SMS to the phone number on the account. Always returns 202, whether or not the
+    /// email exists, so the endpoint cannot be used to discover accounts.
+    /// </summary>
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest req, [FromServices] IValidator<ForgotPasswordRequest> validator,
+        [FromServices] ISmsSender sms, [FromServices] ILogger<AuthController> logger, CancellationToken ct)
+    {
+        await validator.ValidateAndThrowAsync(req, ct);
+        var user = await users.FindByEmailAsync(req.Email);
+        if (user is not null && !await users.IsLockedOutAsync(user) && Msisdn.TryNormalize(user.PhoneNumber, out var phone))
+        {
+            // Time-based code tied to the user's security stamp: it expires within minutes and stops working once the
+            // password changes (the reset rotates the stamp), so each code works once.
+            var code = await users.GenerateUserTokenAsync(user, TokenOptions.DefaultPhoneProvider, ResetPurpose);
+            try
+            {
+                await sms.SendAsync(phone, $"Your ZeeVoice password reset code is {code}. It expires in a few minutes. " +
+                                           "ZeeVoice will never ask you for this code by phone.", ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Could not send the password reset SMS for user {UserId}", user.Id);
+            }
+            audit.Security(user.Id, SecurityEventType.PasswordResetRequested, null, HttpContext.Connection.RemoteIpAddress?.ToString());
+            await db.SaveChangesAsync(ct);
+        }
+        return Accepted(new { message = "If that account exists, we sent a code to its phone number." });
+    }
+
+    /// <summary>Sets a new password with the SMS code and signs out every device.</summary>
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest req, [FromServices] IValidator<ResetPasswordRequest> validator, CancellationToken ct)
+    {
+        await validator.ValidateAndThrowAsync(req, ct);
+        var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var user = await users.FindByEmailAsync(req.Email);
+        const string invalid = "That code is wrong or has expired. Request a new one.";
+        if (user is null || await users.IsLockedOutAsync(user)) throw new AppValidationException(invalid);
+
+        if (!await users.VerifyUserTokenAsync(user, TokenOptions.DefaultPhoneProvider, ResetPurpose, req.Code))
+        {
+            await users.AccessFailedAsync(user); // 5 wrong codes lock the account for 15 minutes
+            audit.Security(user.Id, SecurityEventType.PasswordResetFailed, null, ip);
+            await db.SaveChangesAsync(ct);
+            throw new AppValidationException(invalid);
+        }
+
+        var result = await users.ResetPasswordAsync(user, await users.GeneratePasswordResetTokenAsync(user), req.NewPassword);
+        if (!result.Succeeded) throw new AppValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+        await users.ResetAccessFailedCountAsync(user);
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var s in await db.UserSessions.Where(s => s.UserId == user.Id && s.RevokedAt == null).ToListAsync(ct))
+            s.RevokedAt = now;
+        audit.Security(user.Id, SecurityEventType.PasswordResetCompleted, "All sessions revoked.", ip);
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
 
     [Authorize]
     [HttpPost("logout")]

@@ -26,6 +26,7 @@ class MainActivity : ReactActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     applyLockScreenFlags(intent)
+    if (intent.getBooleanExtra(EXTRA_START_LISTENING, false)) com.zeevoice.app.assistant.ZeeAssistantModule.onStartListeningIntent()
   }
 
   /** Show over the lock screen only when launched by the assistant/wake word. Payments still require unlocking (biometric prompt). */

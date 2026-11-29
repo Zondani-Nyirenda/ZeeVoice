@@ -31,6 +31,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
     public DbSet<IntegrationLog> IntegrationLogs => Set<IntegrationLog>();
+    public DbSet<Payee> Payees => Set<Payee>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -100,6 +101,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => x.Code).IsUnique();
             e.Property(x => x.MinAmount).HasPrecision(18, 2);
             e.Property(x => x.MaxAmount).HasPrecision(18, 2);
+        });
+
+        b.Entity<Payee>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.NormalizedName });
+            e.HasIndex(x => new { x.UserId, x.RecipientAccount, x.NormalizedName }).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.NormalizedName).HasMaxLength(100);
+            e.Property(x => x.RecipientAccount).HasMaxLength(50);
+            e.Property(x => x.ProviderCode).HasMaxLength(30);
         });
 
         b.Entity<NotificationRecord>(e => e.HasIndex(x => new { x.UserId, x.CreatedAt }));

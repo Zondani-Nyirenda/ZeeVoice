@@ -33,4 +33,30 @@ public static class AgentPrompts
         - For money, read back the amount, recipient and fee from the tool result, word for word.
         - Report failures honestly and suggest a next step.
         """;
+
+    /// <summary>Supported reply languages. Speech recognition stays on the closest language the phone supports.</summary>
+    public static string LanguageInstruction(string? languageTag) => (languageTag ?? "").ToLowerInvariant() switch
+    {
+        var t when t.StartsWith("bem") =>
+            "Reply in Bemba (iciBemba). The user may mix Bemba and English; that is normal. Keep amounts, phone numbers, " +
+            "provider names and tool-result payment summaries exactly as given, then add a short Bemba sentence if needed.",
+        var t when t.StartsWith("ny") =>
+            "Reply in Nyanja (Chinyanja/Chichewa as spoken in Zambia). The user may mix Nyanja and English; that is normal. " +
+            "Keep amounts, phone numbers, provider names and tool-result payment summaries exactly as given.",
+        _ => "Reply in English."
+    };
+}
+
+/// <summary>Short-lived credential the phone uses to open a speech-to-speech session directly with the model provider.</summary>
+public sealed record RealtimeSession(string ClientSecret, DateTimeOffset ExpiresAt, string Model, string Voice);
+
+/// <summary>
+/// Speech-to-speech ("Realtime") sessions. The server mints an ephemeral key carrying Zee's instructions and the
+/// tool list; the phone streams audio straight to the provider; every tool call comes back to the server
+/// (POST /api/assistant/realtime/tools) and runs through the same registry, so payment rules are unchanged.
+/// </summary>
+public interface IRealtimeSessionFactory
+{
+    bool IsConfigured { get; }
+    Task<RealtimeSession> CreateAsync(string instructions, IReadOnlyList<ToolDefinition> tools, CancellationToken ct);
 }
