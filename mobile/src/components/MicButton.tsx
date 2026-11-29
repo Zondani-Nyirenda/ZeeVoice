@@ -4,9 +4,12 @@ import type {AssistantState} from '../api/types';
 import {colors, stateCopy} from '../theme';
 
 /** The big mic. The pulse speed and colour show whether Zee is idle, listening, thinking, waiting or executing. */
-export function MicButton({state, onPress}: {state: AssistantState; onPress: () => void}) {
+/** live = a realtime voice session is open: the button ends it. */
+export function MicButton({state, live = false, onPress}: {state: AssistantState; live?: boolean; onPress: () => void}) {
   const pulse = useRef(new Animated.Value(0)).current;
-  const {color, label} = stateCopy[state];
+  const {color, label: stateLabel} = stateCopy[state];
+  const label = live && state === 'listening' ? 'Talk to Zee · tap to end' : stateLabel;
+  const stoppable = live || state === 'listening';
   const active = state !== 'idle';
 
   useEffect(() => {
@@ -33,10 +36,10 @@ export function MicButton({state, onPress}: {state: AssistantState; onPress: () 
         <Animated.View style={[styles.ring, {borderColor: color}, ring]} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={state === 'listening' ? 'Stop listening' : 'Start talking to Zee'}
+          accessibilityLabel={live ? 'End voice conversation' : state === 'listening' ? 'Stop listening' : 'Start talking to Zee'}
           onPress={onPress}
           style={({pressed}) => [styles.button, {backgroundColor: color, opacity: pressed ? 0.85 : 1}]}>
-          <Text style={styles.icon}>{state === 'listening' ? '■' : '🎙'}</Text>
+          <Text style={styles.icon}>{stoppable ? '■' : '🎙'}</Text>
         </Pressable>
       </View>
       <Text style={[styles.label, {color}]} accessibilityLiveRegion="polite">{label}</Text>

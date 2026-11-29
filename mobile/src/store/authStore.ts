@@ -3,8 +3,13 @@ import {create} from 'zustand';
 import {api, session} from '../api/client';
 import {realtime} from '../api/realtime';
 import type {AuthResponse, DeviceInfo} from '../api/types';
+import {server} from '../api/server';
 import {secureStore} from '../auth/secureStore';
 import {Zee} from '../native/ZeeAssistant';
+import {useAssistant} from './assistantStore';
+
+/** Voice settings (realtime voice, speech rate) apply as soon as the user is signed in, not only after opening Settings. */
+const loadAssistantSettings = () => api.settings().then(s => useAssistant.getState().applySettings(s)).catch(() => {});
 
 type AuthState = {
   status: 'loading' | 'signedOut' | 'signedIn';
@@ -31,6 +36,7 @@ export const useAuth = create<AuthState>((set, get) => {
     await secureStore.setRefreshToken(a.refreshToken);
     set({status: 'signedIn', fullName: a.fullName});
     realtime.start();
+    loadAssistantSettings();
   };
   session.onExpired(() => { get().logout(); });
 
@@ -38,9 +44,10 @@ export const useAuth = create<AuthState>((set, get) => {
     status: 'loading',
     fullName: null,
     async restore() {
+      await server.load();
       const ok = await api.tryRestore().catch(() => false);
       set({status: ok ? 'signedIn' : 'signedOut'});
-      if (ok) realtime.start();
+      if (ok) { realtime.start(); loadAssistantSettings(); }
     },
     async login(email, password) {
       await signedIn(await api.login({email, password, device: await deviceInfo()}));

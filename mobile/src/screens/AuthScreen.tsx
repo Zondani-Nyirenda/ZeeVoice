@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {ApiError, api} from '../api/client';
 import {useAuth} from '../store/authStore';
+import {server} from '../api/server';
 import {colors} from '../theme';
 
 export function AuthScreen() {
@@ -15,12 +16,15 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverUrl, setServerUrl] = useState(server.url);
+  const [editingServer, setEditingServer] = useState(false);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
+      if (serverUrl !== server.url) setServerUrl(await server.set(serverUrl));
       if (mode === 'login') await login(email.trim(), password);
       else if (mode === 'register') await register(fullName.trim(), email.trim(), phone.trim(), password);
       else if (mode === 'forgot') {
@@ -35,7 +39,7 @@ export function AuthScreen() {
         setNotice('Password changed. All your devices were signed out. Sign in with the new password.');
       }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+      setError(e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
       setBusy(false);
     }
@@ -87,6 +91,20 @@ export function AuthScreen() {
         <Pressable onPress={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); setNotice(null); }} accessibilityRole="button">
           <Text style={styles.switch}>{mode === 'login' ? 'New here? Create an account' : 'Back to sign in'}</Text>
         </Pressable>
+
+        {editingServer ? (
+          <>
+            <Field label="Server address" value={serverUrl} onChangeText={setServerUrl} autoCapitalize="none" autoCorrect={false}
+              keyboardType="url" placeholder="http://192.168.1.20:5080" />
+            <Text style={styles.hint}>
+              While testing, use your PC's Wi-Fi address and the port the ZeeVoice server runs on. The phone must be on the same Wi-Fi.
+            </Text>
+          </>
+        ) : (
+          <Pressable onPress={() => setEditingServer(true)} accessibilityRole="button" accessibilityLabel="Change server address">
+            <Text style={styles.serverLine}>Server: {serverUrl} · Change</Text>
+          </Pressable>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -115,4 +133,5 @@ const styles = StyleSheet.create({
   primary: {backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 8},
   primaryText: {color: colors.primaryText, fontWeight: '700', fontSize: 16},
   switch: {color: colors.primary, textAlign: 'center', padding: 12, fontSize: 15},
+  serverLine: {color: colors.textMuted, textAlign: 'center', fontSize: 13, padding: 8},
 });

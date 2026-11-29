@@ -26,7 +26,18 @@ public sealed class OpenAiRealtimeSessions(HttpClient http, IOptions<OpenAiOptio
                 ["type"] = "realtime",
                 ["model"] = _opt.RealtimeModel,
                 ["instructions"] = instructions,
-                ["audio"] = new JsonObject { ["output"] = new JsonObject { ["voice"] = _opt.RealtimeVoice } },
+                ["audio"] = new JsonObject
+                {
+                    ["input"] = new JsonObject
+                    {
+                        // The phone is usually held away from the face or on speaker.
+                        ["noise_reduction"] = new JsonObject { ["type"] = "far_field" },
+                        // Text of what the user said, so the app can show the conversation as it does for typed messages.
+                        ["transcription"] = new JsonObject { ["model"] = _opt.RealtimeTranscriptionModel },
+                        ["turn_detection"] = new JsonObject { ["type"] = "semantic_vad", ["eagerness"] = "auto" }
+                    },
+                    ["output"] = new JsonObject { ["voice"] = _opt.RealtimeVoice }
+                },
                 ["tools"] = new JsonArray(tools.Select(t => (JsonNode)new JsonObject
                 {
                     ["type"] = "function",

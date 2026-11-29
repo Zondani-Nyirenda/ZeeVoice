@@ -1,0 +1,61 @@
+# Builds an installable Android APK and publishes it on the "android-latest" pre-release, replacing the previous one.
+# Download on a phone: https://github.com/Zondani-Nyirenda/ZeeVoice/releases/download/android-latest/ZeeVoice.apk
+# Test build only: signed with the debug key from the React Native template. Use a private upload key for Play Store builds.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build release APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Publish to the android-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk ZeeVoice.apk
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest ZeeVoice.apk --prerelease --target "$GITHUB_SHA" \
+            --title "ZeeVoice test build (${GITHUB_SHA::7})" \
+            --notes "Test build from ${GITHUB_SHA::7}. Install on Android: download ZeeVoice.apk, open it, and allow installs from your browser when asked."

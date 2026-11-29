@@ -25,6 +25,7 @@ const permissionLabels: Record<string, string> = {
 export function SettingsScreen() {
   const logout = useAuth(s => s.logout);
   const resetConversation = useAssistant(s => s.reset);
+  const applySettings = useAssistant(s => s.applySettings);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [payees, setPayees] = useState<Payee[]>([]);
@@ -39,19 +40,19 @@ export function SettingsScreen() {
   }, []);
 
   useEffect(() => {
-    api.settings().then(setSettings).catch(() => {});
+    api.settings().then(s => { setSettings(s); applySettings(s); }).catch(() => {});
     api.payees().then(setPayees).catch(() => {});
     refreshStatus();
     // Re-check after the user returns from system settings.
     const sub = AppState.addEventListener('change', s => { if (s === 'active') refreshStatus(); });
     return () => sub.remove();
-  }, [refreshStatus]);
+  }, [refreshStatus, applySettings]);
 
   const save = async (patch: Partial<Settings>) => {
     if (!settings) return;
     const next = {...settings, ...patch};
     setSettings(next);
-    try { setSettings(await api.saveSettings(next)); } catch (e: any) { Alert.alert('Not saved', e.message); setSettings(settings); }
+    try { const saved = await api.saveSettings(next); setSettings(saved); applySettings(saved); } catch (e: any) { Alert.alert('Not saved', e.message); setSettings(settings); }
   };
 
   const toggleWakeWord = async (on: boolean) => {
@@ -82,6 +83,8 @@ export function SettingsScreen() {
       <Section title="Assistant">
         <Toggle label={`Listen for "${settings?.wakePhrase ?? 'Hey Zee'}"`} value={!!status?.wakeWordRunning} onChange={toggleWakeWord}
           hint="A notification stays visible while listening. Audio for the wake word is processed on this phone." />
+        <Toggle label="Realtime voice (beta)" value={!!settings?.realtimeVoice} onChange={v => save({realtimeVoice: v})}
+          hint="Talk naturally and interrupt Zee, like a phone call. Uses more mobile data (about 1 MB a minute). Hangs up after a minute of silence." />
         <Row label="Default digital assistant" value={status?.isDefaultAssistant ? 'Yes' : 'No'}
           action={status?.isDefaultAssistant ? undefined : {label: 'Set up', onPress: Zee.openAssistantSettings}} />
       </Section>

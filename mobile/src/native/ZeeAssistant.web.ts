@@ -118,5 +118,7 @@ export const Zee = {
   async startWakeWord() { wakeWord = true; toast('📱 On a phone: "Hey Zee" listening starts with a visible notification.'); },
   stopWakeWord: () => { wakeWord = false; },
   resumeWakeWord: () => {},
+  pauseWakeWord: () => {},
+  setVoiceCallAudio: (_on: boolean) => {}, // the browser handles echo cancellation and output itself
   async requestCorePermissions() {},
 };

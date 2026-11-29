@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Test builds: allow plain http so the app can reach a ZeeVoice server on a PC over Wi-Fi (http://192.168.x.x:5080)
+  before the backend is hosted. Production builds should remove cleartext and use an https server only.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

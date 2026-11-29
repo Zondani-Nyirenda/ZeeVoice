@@ -32,7 +32,7 @@ public sealed class AssistantController(IAgentOrchestrator agent, IToolRegistry 
             return Problem(statusCode: 503, title: "realtime_unavailable", detail: "Realtime voice needs an OpenAI API key on the server.");
         var userId = User.UserId();
         var language = await db.AssistantSettings.Where(s => s.UserId == userId).Select(s => s.Language).FirstOrDefaultAsync(ct);
-        var instructions = AgentPrompts.System + "\n" + AgentPrompts.LanguageInstruction(language);
+        var instructions = AgentPrompts.System + "\n" + AgentPrompts.RealtimeVoice + "\n" + AgentPrompts.LanguageInstruction(language);
         return Ok(await sessions.CreateAsync(instructions, await tools.GetEnabledDefinitionsAsync(ct), ct));
     }
 
@@ -76,7 +76,7 @@ public sealed class SettingsController(IAppDbContext db) : ControllerBase
 {
     public sealed record SettingsDto(bool AssistantEnabled, bool WakeWordEnabled, string WakePhrase, double WakeWordSensitivity,
         string Language, string Voice, double SpeechRate, int ConversationRetentionDays, bool SaveConversationHistory,
-        string? DefaultPaymentProvider, decimal TransactionLimit);
+        string? DefaultPaymentProvider, decimal TransactionLimit, bool RealtimeVoice = false);
 
     [HttpGet]
     public async Task<ActionResult<SettingsDto>> Get(CancellationToken ct) => Ok(ToDto(await LoadAsync(ct)));
@@ -93,6 +93,7 @@ public sealed class SettingsController(IAppDbContext db) : ControllerBase
         s.SpeechRate = Math.Clamp(dto.SpeechRate, 0.5, 2);
         s.ConversationRetentionDays = Math.Clamp(dto.ConversationRetentionDays, 0, 365);
         s.SaveConversationHistory = dto.SaveConversationHistory;
+        s.RealtimeVoice = dto.RealtimeVoice;
         s.TransactionLimit = Math.Clamp(dto.TransactionLimit, 0, 50000);
         if (dto.DefaultPaymentProvider is { } code && await db.PaymentProviders.AnyAsync(p => p.Code == code && p.Enabled, ct))
             s.DefaultPaymentProvider = code;
@@ -119,7 +120,7 @@ public sealed class SettingsController(IAppDbContext db) : ControllerBase
     }
 
     private static SettingsDto ToDto(AssistantSettings s) => new(s.AssistantEnabled, s.WakeWordEnabled, s.WakePhrase, s.WakeWordSensitivity,
-        s.Language, s.Voice, s.SpeechRate, s.ConversationRetentionDays, s.SaveConversationHistory, s.DefaultPaymentProvider, s.TransactionLimit);
+        s.Language, s.Voice, s.SpeechRate, s.ConversationRetentionDays, s.SaveConversationHistory, s.DefaultPaymentProvider, s.TransactionLimit, s.RealtimeVoice);
 }
 
 [ApiController]

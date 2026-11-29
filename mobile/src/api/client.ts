@@ -1,7 +1,8 @@
-import {API_BASE_URL} from '../config';
+import {server} from './server';
 import {secureStore} from '../auth/secureStore';
 import type {
-  AssistantResponse, AuthResponse, ConversationSummary, DeviceInfo, Payee, Settings, Transaction,
+  AssistantResponse, AuthResponse, ConversationSummary, DeviceInfo, Payee, RealtimeKey, RealtimeToolResult, Settings,
+  Transaction,
 } from './types';
 
 export class ApiError extends Error {
@@ -30,7 +31,7 @@ export const session = {
 async function refresh(): Promise<boolean> {
   const token = await secureStore.getRefreshToken();
   if (!token) return false;
-  const res = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+  const res = await fetch(`${server.url}/api/auth/refresh`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({refreshToken: token}),
@@ -45,7 +46,7 @@ async function refresh(): Promise<boolean> {
 async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, retry = true): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
+    res = await fetch(`${server.url}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
@@ -92,6 +93,11 @@ export const api = {
 
   sendMessage: (text: string, conversationId: string | null, grantedPermissions: string[]) =>
     request<AssistantResponse>('POST', '/api/assistant/messages', {text, conversationId, grantedPermissions}),
+
+  /** 503 realtime_unavailable when the server has no OpenAI key. */
+  realtimeSession: () => request<RealtimeKey>('POST', '/api/assistant/realtime/session'),
+  realtimeTool: (b: {name: string; argumentsJson: string; conversationId: string | null; grantedPermissions: string[]}) =>
+    request<RealtimeToolResult>('POST', '/api/assistant/realtime/tools', b),
 
   transactions: (skip = 0) => request<Transaction[]>('GET', `/api/transactions?skip=${skip}&take=20`),
   transaction: (id: string) => request<Transaction>('GET', `/api/transactions/${id}`),

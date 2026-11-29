@@ -1,6 +1,6 @@
 import {HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel} from '@microsoft/signalr';
-import {API_BASE_URL} from '../config';
 import {session} from './client';
+import {server} from './server';
 import type {Transaction} from './types';
 
 /**
@@ -20,7 +20,7 @@ export const realtime = {
   async start() {
     if (connection && connection.state !== HubConnectionState.Disconnected) return;
     connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE_URL}/hubs/assistant`, {accessTokenFactory: () => session.freshAccessToken()})
+      .withUrl(`${server.url}/hubs/assistant`, {accessTokenFactory: () => session.freshAccessToken()})
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(LogLevel.Warning)
       .build();

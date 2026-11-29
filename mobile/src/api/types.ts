@@ -61,8 +61,20 @@ export type Settings = {
   saveConversationHistory: boolean;
   defaultPaymentProvider: string | null;
   transactionLimit: number;
+  /** Talk with the Realtime voice model instead of on-device recognition + spoken text replies. */
+  realtimeVoice: boolean;
 };
 
 export type ConversationSummary = {id: string; title: string | null; lastActivityAt: string};
 
 export type Payee = {id: string; name: string; recipientAccount: string; providerCode: string | null; timesUsed: number; lastUsedAt: string};
+
+/** Short-lived key for one realtime voice session. */
+export type RealtimeKey = {clientSecret: string; expiresAt: string; model: string; voice: string};
+
+export type RealtimeToolResult = {
+  success: boolean;
+  output: string;
+  deviceAction: DeviceAction | null;
+  pendingTransaction: Transaction | null;
+};

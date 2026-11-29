@@ -1,8 +1,9 @@
 import {create} from 'zustand';
 import {ApiError, api, newIdempotencyKey} from '../api/client';
 import {realtime} from '../api/realtime';
-import type {AssistantState, Transaction} from '../api/types';
+import type {AssistantState, Settings, Transaction} from '../api/types';
 import {Zee} from '../native/ZeeAssistant';
+import {RealtimeVoiceSession, type VoiceStatus} from '../voice/realtimeVoice';
 
 type Line = {role: 'user' | 'assistant'; text: string};
 
@@ -15,6 +16,12 @@ type State = {
   /** Kept per transaction so a retry after a network error reuses the same key and can never pay twice. */
   confirmKey: string | null;
   speechRate: number;
+  language: string;
+  /** User setting: talk to the Realtime voice model. */
+  realtimeVoice: boolean;
+  /** A realtime voice session is open. */
+  live: boolean;
+  applySettings(s: Settings): void;
   listen(): Promise<void>;
   stop(): void;
   send(text: string): Promise<void>;
@@ -22,6 +29,11 @@ type State = {
   cancel(): Promise<void>;
   reset(): void;
 };
+
+/** Device actions that take the user out of the app; the voice session says its line and then hangs up. */
+const LEAVES_APP = new Set(['call', 'sms_compose', 'open_app', 'open_camera', 'web_search']);
+
+let voice: RealtimeVoiceSession | null = null;
 
 const FINAL: Transaction['status'][] = ['Succeeded', 'Failed', 'Cancelled', 'Expired'];
 
@@ -69,12 +81,69 @@ async function grantedPermissions(): Promise<string[]> {
 
 export const useAssistant = create<State>((set, get) => {
   const say = (text: string) => {
+    if (voice) {
+      // In a voice session Zee speaks with the model's voice; the transcript arrives as a line by itself.
+      voice.announce(text);
+      return;
+    }
     set(s => ({lines: [...s.lines, {role: 'assistant', text}]}));
     Zee.speak(text, get().speechRate).catch(() => {});
   };
+  const addLine = (role: Line['role'], text: string) => set(s => ({lines: [...s.lines, {role, text}]}));
+
+  const statusToState: Record<VoiceStatus, AssistantState> = {
+    listening: 'listening', speaking: 'listening', thinking: 'processing', executing: 'executing',
+  };
+
+  async function startVoice(): Promise<boolean> {
+    Zee.stopSpeaking();
+    Zee.pauseWakeWord(); // WebRTC needs the microphone
+    Zee.setVoiceCallAudio(true);
+    set({state: 'processing', live: true});
+    try {
+      voice = await RealtimeVoiceSession.start({
+        onStatus: st => { if (get().state !== 'awaiting_confirmation') set({state: statusToState[st]}); },
+        onUserText: t => addLine('user', t),
+        onAssistantText: t => addLine('assistant', t),
+        isBusy: () => get().state === 'awaiting_confirmation' || get().state === 'executing',
+        async onToolCall(name, argumentsJson) {
+          const r = await api.realtimeTool({name, argumentsJson, conversationId: get().conversationId, grantedPermissions: await grantedPermissions()});
+          if (r.pendingTransaction) {
+            set({state: 'awaiting_confirmation', pending: r.pendingTransaction, confirmKey: newIdempotencyKey()});
+            return {output: r.output};
+          }
+          if (r.deviceAction) {
+            const done = await Zee.run(r.deviceAction);
+            return {output: JSON.stringify({result: r.output, phone: done}), leavesApp: done.success && LEAVES_APP.has(r.deviceAction.type)};
+          }
+          return {output: r.output};
+        },
+        onEnded: reason => {
+          voice = null;
+          Zee.setVoiceCallAudio(false);
+          Zee.resumeWakeWord();
+          set(s => ({live: false, state: s.pending ? 'awaiting_confirmation' : 'idle'}));
+          if (reason === 'lost') addLine('assistant', 'The voice connection dropped. Tap the mic to talk again.');
+        },
+      });
+      return true;
+    } catch (e: any) {
+      voice = null;
+      Zee.setVoiceCallAudio(false);
+      Zee.resumeWakeWord();
+      set({live: false, state: 'idle'});
+      if (e instanceof ApiError && e.status === 503) {
+        addLine('assistant', "Realtime voice isn't set up on the server yet, so I'm using standard voice.");
+        return false;
+      }
+      say(e?.message ?? 'I could not start voice. Please try again.');
+      return true;
+    }
+  }
 
   // "Hey Zee" heard while the app is open: start listening, unless something needs finishing first.
   Zee.on('zee:wake', () => {
+    if (voice) return;
     const s = get().state;
     if (s === 'idle') get().listen();
     else Zee.resumeWakeWord();
@@ -102,9 +171,19 @@ export const useAssistant = create<State>((set, get) => {
     pending: null,
     confirmKey: null,
     speechRate: 1,
+    language: 'en-ZM',
+    realtimeVoice: false,
+    live: false,
+
+    applySettings(s) {
+      set({speechRate: s.speechRate, language: s.language, realtimeVoice: !!s.realtimeVoice});
+      if (!s.realtimeVoice) voice?.end('user');
+    },
 
     async listen() {
+      if (voice) return;
       if (get().state === 'awaiting_confirmation') return; // finish the payment decision first
+      if (get().realtimeVoice && (await startVoice())) return;
       Zee.stopSpeaking();
       set({state: 'listening', partial: ''});
       try {
@@ -116,11 +195,13 @@ export const useAssistant = create<State>((set, get) => {
     },
 
     stop() {
+      if (voice) { voice.end('user'); return; }
       Zee.stopListening();
       if (get().state === 'listening') set({state: 'idle'});
     },
 
     async send(text) {
+      if (voice) voice.end('user'); // typing ends the voice session; the typed message uses the normal path
       set(s => ({state: 'processing', lines: [...s.lines, {role: 'user', text}]}));
       try {
         const res = await api.sendMessage(text, get().conversationId, await grantedPermissions());
@@ -182,6 +263,7 @@ export const useAssistant = create<State>((set, get) => {
     },
 
     reset() {
+      voice?.end('user');
       set({lines: [], conversationId: null, pending: null, confirmKey: null, state: 'idle'});
     },
   };

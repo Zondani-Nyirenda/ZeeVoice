@@ -22,6 +22,7 @@ public sealed class OpenAiOptions
     /// <summary>Speech-to-speech model for Realtime sessions.</summary>
     public string RealtimeModel { get; set; } = "gpt-realtime";
     public string RealtimeVoice { get; set; } = "marin";
+    public string RealtimeTranscriptionModel { get; set; } = "gpt-4o-mini-transcribe";
 }
 
 /// <summary>OpenAI Chat Completions with function calling. Text in, text/tool-calls out (STT/TTS happen on device or via Realtime later).</summary>

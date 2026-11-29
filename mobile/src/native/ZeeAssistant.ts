@@ -23,6 +23,8 @@ type Native = {
   startWakeWord(): Promise<void>;
   stopWakeWord(): void;
   resumeWakeWord(): void;
+  pauseWakeWord(): void;
+  setVoiceCallAudio(on: boolean): void;
 };
 
 const native: Native | undefined = Platform.OS === 'android' ? NativeModules.ZeeAssistant : undefined;
@@ -53,6 +55,8 @@ export const Zee = {
   startWakeWord: () => requireNative().startWakeWord(),
   stopWakeWord: () => native?.stopWakeWord(),
   resumeWakeWord: () => native?.resumeWakeWord(),
+  pauseWakeWord: () => native?.pauseWakeWord(),
+  setVoiceCallAudio: (on: boolean) => native?.setVoiceCallAudio(on),
 
   async requestCorePermissions(): Promise<void> {
     if (Platform.OS !== 'android') return;

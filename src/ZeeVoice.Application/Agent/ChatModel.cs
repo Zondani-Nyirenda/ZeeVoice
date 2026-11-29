@@ -35,6 +35,13 @@ public static class AgentPrompts
         """;
 
     /// <summary>Supported reply languages. Speech recognition stays on the closest language the phone supports.</summary>
+    /// <summary>Extra rules for speech-to-speech sessions, where the user hears the model directly.</summary>
+    public const string RealtimeVoice =
+        "You are speaking out loud on a phone. Keep replies to one or two short sentences. " +
+        "When a tool result says a payment is waiting for confirmation, read the amount, fee and recipient from the result, " +
+        "then tell the user to check the card on their screen and confirm it there. Never say a payment was sent or succeeded " +
+        "unless a later message tells you its result. If the user says yes or confirm out loud, remind them to confirm on screen.";
+
     public static string LanguageInstruction(string? languageTag) => (languageTag ?? "").ToLowerInvariant() switch
     {
         var t when t.StartsWith("bem") =>

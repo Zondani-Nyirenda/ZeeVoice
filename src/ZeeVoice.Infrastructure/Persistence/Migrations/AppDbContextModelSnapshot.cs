@@ -207,6 +207,9 @@ namespace ZeeVoice.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<bool>("RealtimeVoice")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("SaveConversationHistory")
                         .HasColumnType("bit");
 

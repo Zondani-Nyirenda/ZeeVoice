@@ -8,7 +8,7 @@ import {colors} from '../theme';
 import type {RootStack} from '../../App';
 
 export function HomeScreen({navigation, startListening}: NativeStackScreenProps<RootStack, 'Home'> & {startListening?: boolean}) {
-  const {state, partial, lines, pending, listen, stop, send, confirm, cancel} = useAssistant();
+  const {state, partial, lines, pending, live, listen, stop, send, confirm, cancel} = useAssistant();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Opened by the wake word / assistant gesture: go straight into listening.
@@ -43,7 +43,7 @@ export function HomeScreen({navigation, startListening}: NativeStackScreenProps<
         <TransactionConfirmCard tx={pending} busy={state === 'executing'} onConfirm={confirm} onCancel={cancel} />
       ) : (
         <>
-          <MicButton state={state} onPress={() => (state === 'listening' ? stop() : listen())} />
+          <MicButton state={state} live={live} onPress={() => (live || state === 'listening' ? stop() : listen())} />
           <TypeInstead disabled={state === 'processing' || state === 'executing'} onSend={send} />
         </>
       )}

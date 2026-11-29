@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -351,6 +353,46 @@ class ZeeAssistantModule(private val ctx: ReactApplicationContext) : ReactContex
     /** Called by the app when a wake word arrived but it could not start a conversation (e.g. a payment is on screen). */
     @ReactMethod
     fun resumeWakeWord() { WakeWordService.resume() }
+
+    /** The realtime voice session takes the microphone; resumeWakeWord() gives it back. */
+    @ReactMethod
+    fun pauseWakeWord() { WakeWordService.pause() }
+
+    // ---------- realtime voice audio ----------
+    /**
+     * On: call-style audio for the WebRTC voice session. MODE_IN_COMMUNICATION turns on the phone's echo cancellation,
+     * so Zee doesn't hear itself, and output goes to a headset if one is connected, otherwise the loudspeaker
+     * (communication audio defaults to the earpiece). Off: back to normal.
+     */
+    @ReactMethod
+    fun setVoiceCallAudio(on: Boolean) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (on) {
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val devices = am.availableCommunicationDevices
+                val headset = devices.firstOrNull { it.type in HEADSETS }
+                val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                (headset ?: speaker)?.let { am.setCommunicationDevice(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = !am.isWiredHeadsetOn && !am.isBluetoothScoOn
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = false
+            }
+            am.mode = AudioManager.MODE_NORMAL
+        }
+    }
+
+    private val HEADSETS = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+    )
 
     @ReactMethod
     fun stopWakeWord() {

@@ -47,6 +47,8 @@ public class AssistantSettings : Entity
     public string Language { get; set; } = "en-ZM";
     public string Voice { get; set; } = "default";
     public double SpeechRate { get; set; } = 1.0;
+    /// <summary>Speech-to-speech with the OpenAI Realtime model instead of on-device recognition + text replies.</summary>
+    public bool RealtimeVoice { get; set; }
     public int ConversationRetentionDays { get; set; } = 30;
     public bool SaveConversationHistory { get; set; } = true;
     public string? DefaultPaymentProvider { get; set; }
